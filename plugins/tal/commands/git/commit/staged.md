@@ -4,7 +4,7 @@ description: Quickly commit only staged changes with a well-formatted commit mes
 model: sonnet
 context: fork
 background: false
-allowed-tools: Bash(git commit:*), Bash(git log:*), AskUserQuestion, TodoWrite, TodoRead
+allowed-tools: Read, Bash(git commit:*), Bash(git log:*), AskUserQuestion, TodoWrite, TodoRead
 ---
 
 # Staged Commit
@@ -23,37 +23,32 @@ Diff (staged only):
 
 ## Instructions
 
-All change data is above — do NOT run additional git commands to read changes or files. Only the staged diff is being committed; ignore unstaged changes entirely and do NOT stage anything new.
+Read `${CLAUDE_PLUGIN_ROOT}/references/git-commit-messages.md` and follow its shared message policy.
+
+Only the staged diff is being committed; ignore unstaged changes entirely and do NOT stage anything new. Do not run additional commands to read unrelated changes or files.
 
 **If the staged diff is empty, STOP** and tell the user nothing is staged — suggest `/tal:git:commit:quick` if they want to commit everything.
 
-### Step 1: Determine commit details
+### Step 2: Write and commit the message
 
-Infer type and scope from the staged diff. If arguments provide type/scope/rationale, use those. Types: feat, fix, refactor, docs, test, chore, style, perf.
-
-**Rationale is required.** Use the first that applies:
-- Rationale from arguments
-- Rationale obvious from conversation context or the diff itself
-- **Otherwise, you MUST ask the user** using AskUserQuestion: "What was the rationale for this change?" with brief context about what changed
-
-### Step 2: Commit (single command, no staging)
+Infer type, optional scope, and description from the staged diff. Use provided arguments when consistent with that diff. Follow the shared policy for body length, evidence, rationale questions, and breaking changes. Omit the optional body when the subject is sufficient; always keep the repository-linked attribution.
 
 ```bash
-git commit -m "$(cat <<'EOF'
-<type>(<scope>): <short description>
+git commit -F - <<'COMMIT_MESSAGE'
+<type>(<optional-scope>): <concrete description>
 
-- <what changed>
-- <why it changed>
+<optional body adding useful context; explain why once>
 
-Rationale: <rationale for change>
-EOF
-)
-
-This commit made by [/tal:git:commit:staged](https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/staged.md)" && git log -1 --oneline --stat
+Generated-By: /tal:git:commit:staged https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/staged.md
+COMMIT_MESSAGE
 ```
 
 If the commit fails, STOP and report the error.
 
-### Step 3: Report
+### Step 3: Verify and report
 
-Tell the user the commit succeeded, mention any unstaged changes left behind, and remind them to push when ready. No additional commands needed.
+```bash
+git log -1 --format=full --stat
+```
+
+Inspect the complete saved message and report any discrepancy. Tell the user the commit succeeded, mention any unstaged changes left behind, and remind them to push when ready.

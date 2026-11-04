@@ -33,8 +33,10 @@ See the [marketplace README](../../README.md) for adding the marketplace itself.
 ### Git
 
 - `/tal:git:commit:atomic` — Group uncommitted changes into multiple focused commits, one per logical feature. Runs an Assessment → Build Commit List → Add and Commit pass, includes related implementation/tests/docs in the same commit, and uses the `git-partial-commit` skill to split mixed-feature files. Optional args: `[feature-name] [rationale]` to scope to a single feature. Reach for it when a working tree has accumulated unrelated changes that should land as separate commits.
-- `/tal:git:commit:quick` — Stage everything (`git add -A`) and write one commit with a conventional-commit-formatted message. Runs on `sonnet`, restricts itself to `git add` / `git commit` / `git log` so it doesn't wander, and asks for rationale via AskUserQuestion if not obvious from context. Optional args: `[type] [scope] [rationale]`. Reach for it when all changes belong together and you want a fast commit.
-- `/tal:git:commit:staged` — Same fast-path workflow as `quick`, but commits **only what's already staged** — it never runs `git add`, leaves unstaged changes untouched, and stops if the index is empty. Runs on `sonnet`, restricts itself to `git commit` / `git log`, and asks for rationale via AskUserQuestion if not obvious from context. Optional args: `[type] [scope] [rationale]`. Reach for it when you've hand-picked your staging area and just want it committed.
+- `/tal:git:commit:quick` — Stage everything (`git add -A`) and write one commit with a conventional-commit-formatted message. Runs on `sonnet`, reads the shared message policy, stages first, and inspects `git diff --cached` before writing the message. Optional args: `[type] [scope] [rationale]`. Reach for it when all changes belong together and you want a fast commit.
+- `/tal:git:commit:staged` — Same fast-path workflow as `quick`, but commits **only what's already staged** — it never runs `git add`, leaves unstaged changes untouched, and stops if the index is empty. Runs on `sonnet`, reads the shared message policy and writes its message from the staged diff. Optional args: `[type] [scope] [rationale]`. Reach for it when you've hand-picked your staging area and just want it committed.
+
+All three share [`references/git-commit-messages.md`](./references/git-commit-messages.md): concrete conventional subjects with optional scopes, bodies only when useful, evidence-backed rationale without repetition, and explicit breaking-change details. They ask about motivation only when missing intent materially affects the message. Each uses a quoted heredoc with `git commit -F -`, includes a `Generated-By:` trailer linking to its command in this repository, and verifies the full saved message and file summary.
 
 All three commit commands set `context: fork` **plus** `background: false`. A forked command defaults to `background: true`, which detaches it into a named background agent — you get "Running in the background as @agent", the command can't prompt you, and any AskUserQuestion for rationale dies. `background: false` keeps the fork synchronous and in the foreground: it still runs in its own context (only the final `<local-command-stdout>` lands in the parent transcript), but it blocks the turn, streams progress inline, and can prompt you. Keep both keys together — dropping `background: false` silently re-backgrounds the command.
 
@@ -82,7 +84,8 @@ Skills assume the following tools are on `PATH` and authenticated where applicab
 
 - `commands/eli5.md` — `/tal:eli5` prompt for producing a simple, visual HTML explanation of a topic.
 - `skills/unambiguous/SKILL.md` — Rewrite guidance and trigger metadata for eliminating ambiguous references and grammatical parses while preserving meaning and voice.
-- `commands/git/commit/atomic.md` — Full three-phase atomic commit instructions, including the partial-staging integration and the conventional-commit message template.
+- `references/git-commit-messages.md` — Shared message-writing, evidence, breaking-change, attribution, and verification rules.
+- `commands/git/commit/atomic.md` — Full three-phase atomic commit instructions, including the partial-staging integration and the shared commit-message policy integration.
 - `commands/git/commit/quick.md` — The fast-path commit command, with the inline `git status` / `git diff` slash-bang context blocks.
 - `commands/git/commit/staged.md` — The staged-only sibling of `quick.md`: identical flow, but no `git add` and only the `git diff --staged` context block.
 - `commands/pr/address-feedback.md` — End-to-end PR-feedback workflow with pre-flight checks and skill-fallback logic.
@@ -103,7 +106,7 @@ Skills assume the following tools are on `PATH` and authenticated where applicab
 - `skills/appstore-connect/references/rest-api-workarounds.md` — JWT-plus-curl recipes for TestFlight builds, beta groups, and other ASC REST API endpoints altool can't reach. Notes the URL-encoded bracket gotcha (`%5B` / `%5D`) for filter parameters.
 - `skills/plex-standup-posters/SKILL.md` — End-to-end sourcing, generation, normalization, installation, and verification policy for new YouTube comedy-special artwork in the Plex Standup library.
 - `skills/plex-standup-posters/scripts/plex-standup-posters.sh` — Guarded helper for discovering missing sidecars, scanning only the Standup section, writing exact-basename artwork, selecting uploaded Plex posters, and verifying served dimensions.
-- `commands.md` — A separate, slightly older command-doc file living alongside the README. Has more verbose write-ups of the two git commit commands (with example output and screenshots) than this README does.
+- `commands.md` — A separate command-doc file living alongside the README. Has more verbose write-ups of the three git commit commands (with usage and message examples) than this README does.
 
 ## Layout
 

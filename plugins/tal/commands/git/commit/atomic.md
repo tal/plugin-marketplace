@@ -21,6 +21,8 @@ This command operates in three phases:
 2. **Build Commit List** - Map files and file segments to each feature
 3. **Add and Commit** - Create atomic commits with proper formatting
 
+Read `${CLAUDE_PLUGIN_ROOT}/references/git-commit-messages.md` and follow its shared message policy.
+
 ## Important Rules
 
 - **Stop immediately if any git command fails**
@@ -106,19 +108,12 @@ For each feature identified (or the single feature if specified in arguments):
    - Check that no orphaned changes are left unstaged
    - Confirm tests and documentation for the feature are included with the feature
 
-4. **Determine commit type and scope:**
+4. **Determine commit details:**
 
-   - **Type:** feat, fix, refactor, docs, test, chore, style, perf
-   - **Scope:** The component/module affected (e.g., "auth", "database", "api")
-   - Choose the most specific scope that accurately describes the change
-
-5. **Gather or confirm rationale:**
-   - If rationale was provided in arguments, use it
-   - If the rationale is clear from recent context/conversation, infer it
-   - **If rationale is not in context window and not provided, ask the user:**
-     - Use AskUserQuestion tool
-     - "What was the rationale for [feature name]?"
-     - Provide context about what the feature does to help them respond
+   - Follow the shared message policy for type, optional scope, concrete subject, and evidence.
+   - Use arguments and conversation for intent only when supported by this feature's changes.
+   - Ask about rationale only when missing intent materially affects the message. Never invent motivation or benefits.
+   - Finalize the message after inspecting this commit's staged diff, not from the initial feature assessment.
 
 ### Phase 3: Add and Commit Files
 
@@ -167,61 +162,20 @@ For each feature (updating TodoWrite status as you go):
 
 2. **Generate commit message:**
 
-   Follow this exact format:
+   Use the final staged diff as the source of truth. Follow the shared message policy: a concrete subject, an optional body that adds context and explains why once, breaking-change details when applicable, and the required repository-linked attribution. Do not list every supporting file or repeat rationale.
 
-   ```
-   <type>(<scope>): <brief description>
+3. **Create the commit using a quoted heredoc:**
 
-   - <bullet point explaining what changed>
-   - <bullet point explaining why it changed>
-   - <bullet point for each major modification>
-   - <bullet point for any breaking changes or deprecations>
-   - <bullet point for generated/auto-updated files if relevant>
-
-   Rationale: <paragraph description of the reason for the change>
-   ```
-
-   **Commit types:**
-
-   - `feat`: New features
-   - `fix`: Bug fixes
-   - `refactor`: Code restructuring without functionality change
-   - `docs`: Documentation changes
-   - `test`: Test additions/modifications
-   - `chore`: Build, dependencies, generated files
-   - `style`: Formatting, whitespace
-   - `perf`: Performance improvements
-
-   **Example:**
-
-   ```
-   feat(auth): Add OAuth2 authentication middleware
-
-   - Add OAuth2 provider configuration and client setup
-   - Implement middleware for token validation and user session creation
-   - Add error handling for expired and invalid tokens
-   - Integrate with existing user repository for account lookup
-
-   Rationale: Users requested the ability to authenticate using their existing OAuth2 providers (Google, GitHub) instead of creating new credentials. This reduces friction in the onboarding process and improves security by leveraging established identity providers.
-
-   This commit made by [/tal:git:commit:atomic](https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/atomic.md)
-   ```
-
-3. **Create the commit using heredoc:**
+   Omit the optional body when unnecessary. When executing, keep the closing delimiter at column one.
 
    ```bash
-   git commit -m "$(cat <<'EOF'
-   <type>(<scope>): <brief description>
+   git commit -F - <<'COMMIT_MESSAGE'
+   <type>(<optional-scope>): <concrete description>
 
-   - <bullet point 1>
-   - <bullet point 2>
-   - <bullet point 3>
+   <optional body adding useful context; explain why once>
 
-   Rationale: <rationale paragraph>
-
-   This commit made by [/tal:git:commit:atomic](https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/atomic.md)
-   EOF
-   )"
+   Generated-By: /tal:git:commit:atomic https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/atomic.md
+   COMMIT_MESSAGE
    ```
 
 4. **Check for errors:**
@@ -234,8 +188,10 @@ For each feature (updating TodoWrite status as you go):
 5. **Verify the commit:**
 
    ```bash
-   git log -1 --stat
+   git log -1 --format=full --stat
    ```
+
+   Inspect the complete saved message and report any discrepancy; do not automatically amend.
 
 6. **Update todo status:**
    - Mark the feature commit as completed
@@ -288,10 +244,12 @@ Before each commit, verify:
 - [ ] Commit message is descriptive and follows format
 - [ ] Only related files are staged
 - [ ] Commit represents one logical change
-- [ ] Generated files are properly attributed with 'chore' type
+- [ ] Type describes the logical change, including its supporting generated files
 - [ ] Tests for the feature are included
 - [ ] Documentation is included if relevant
-- [ ] Rationale clearly explains the "why"
+- [ ] Body adds useful, evidence-backed context without repeating the subject or rationale
+- [ ] Breaking changes include the affected users and migration
+- [ ] Attribution links to this command in the repository
 
 ## Key Principles
 

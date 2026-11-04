@@ -6,7 +6,7 @@ This document describes all available commands in the tal plugin, organized by c
 
 ## Git Commands
 
-Git workflow utilities for intelligent commit management.
+Git workflow utilities for intelligent commit management. All three follow the [shared commit-message policy](./references/git-commit-messages.md), send a complete quoted heredoc to `git commit -F -`, preserve a repository link in the attribution trailer, and verify the full saved message. Bodies are optional; questions about rationale are reserved for missing intent that materially affects the message.
 
 ### `/tal:git:commit:atomic`
 
@@ -27,12 +27,13 @@ Git workflow utilities for intelligent commit management.
 **Features:**
 - Automatically detects distinct features in your uncommitted changes
 - Groups related implementation, tests, and documentation together
-- Handles files with mixed changes using `git add -p` for selective staging
+- Handles mixed changes using the `git-partial-commit` skill for selective staging
 - Excludes Claude-generated planning/testing files (unless they're the only changes)
 - Generates properly formatted commit messages with:
-  - Conventional commit format: `<type>(<scope>): <description>`
-  - Bullet points explaining what changed and why
-  - Rationale paragraph
+  - Concrete conventional subject with an optional scope
+  - Optional body with useful, evidence-backed context; rationale explained once
+  - Breaking-change details when applicable
+  - `Generated-By:` trailer linking to the invoking command in this repository
 - Stops immediately if any git command fails
 
 **Arguments:**
@@ -51,19 +52,15 @@ Git workflow utilities for intelligent commit management.
 
 **Example Output:**
 ```
-feat(auth): Add OAuth2 authentication middleware
+feat(auth): add OAuth2 authentication middleware
 
-- Add OAuth2 provider configuration and client setup
-- Implement middleware for token validation and user session creation
-- Add error handling for expired and invalid tokens
-- Integrate with existing user repository for account lookup
+Allow sign-in through configured OAuth2 providers. Validate tokens and
+create sessions using the existing user repository.
 
-Rationale: Users requested the ability to authenticate using their existing OAuth2 providers (Google, GitHub) instead of creating new credentials. This reduces friction in the onboarding process and improves security by leveraging established identity providers.
+Generated-By: /tal:git:commit:atomic https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/atomic.md
 ```
 
-When the rationale is not clear from context, Claude will ask you to clarify:
-
-![Rationale Question](./commands/git/commit/commit-rationale-question.png)
+The command asks about rationale only when missing intent materially affects the message; it never invents user requests or benefits.
 
 **See Also:** [commands/git/commit/atomic.md](./commands/git/commit/atomic.md) for detailed implementation instructions
 
@@ -86,9 +83,9 @@ When the rationale is not clear from context, Claude will ask you to clarify:
 ```
 
 **Features:**
-- Commits all changes in a single commit (uses `git add -A`)
-- Fast analysis using the Haiku model
-- Maintains conventional commit format with bullets and rationale
+- Stages all changes with `git add -A`, inspects the final staged diff (including new files), and commits once
+- Fast analysis using the Sonnet model
+- Uses the shared message policy: concrete subject, optional useful body, and repository-linked attribution
 - Stops immediately if any git command fails
 
 **Arguments:**
@@ -108,14 +105,12 @@ When the rationale is not clear from context, Claude will ask you to clarify:
 
 **Example Output:**
 ```
-feat(commands): Add quick commit command
+feat(commands): add quick commit command
 
-- Create streamlined commit workflow for fast commits
-- Maintain conventional commit message format
-- Include automatic change analysis and staging
-- Add support for command arguments to skip prompts
+Stage all changes and create one commit from the final index. Accept
+optional type, scope, and rationale arguments.
 
-Rationale: Users needed a faster alternative to the atomic commit workflow for simple changes where all modifications should go into a single commit. This reduces the overhead of manual file staging while maintaining commit message quality.
+Generated-By: /tal:git:commit:quick https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/quick.md
 ```
 
 **See Also:** [commands/git/commit/quick.md](./commands/git/commit/quick.md) for detailed implementation instructions
@@ -142,7 +137,7 @@ Rationale: Users needed a faster alternative to the atomic commit workflow for s
 - Commits **only staged changes** — never runs `git add`, unstaged work stays untouched
 - Stops immediately if nothing is staged (and points you at `/tal:git:commit:quick`)
 - Fast analysis using the Sonnet model
-- Maintains conventional commit format with bullets and rationale
+- Uses the shared message policy: concrete subject, optional useful body, and repository-linked attribution
 - Stops immediately if any git command fails
 
 **Arguments:**

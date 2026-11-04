@@ -4,7 +4,7 @@ description: Quickly commit all changes with a well-formatted commit message
 model: sonnet
 context: fork
 background: false
-allowed-tools: Bash(git add:*), Bash(git commit:*), Bash(git log:*), AskUserQuestion, TodoWrite, TodoRead
+allowed-tools: Read, Bash(git add:*), Bash(git diff:*), Bash(git commit:*), Bash(git log:*), AskUserQuestion, TodoWrite, TodoRead
 ---
 
 # Quick Commit
@@ -24,35 +24,38 @@ Diff (unstaged + staged):
 
 ## Instructions
 
-All change data is above — do NOT run additional git commands to read changes or files.
+Read `${CLAUDE_PLUGIN_ROOT}/references/git-commit-messages.md` and follow its shared message policy.
 
-### Step 1: Determine commit details
+The initial diffs are preliminary: they omit untracked file contents and may contain overlapping staged/unstaged edits. Stage first and use the final index as the source of truth.
 
-Infer type and scope from the diff. If arguments provide type/scope/rationale, use those. Types: feat, fix, refactor, docs, test, chore, style, perf.
-
-**Rationale is required.** Use the first that applies:
-- Rationale from arguments
-- Rationale obvious from conversation context or the diff itself
-- **Otherwise, you MUST ask the user** using AskUserQuestion: "What was the rationale for this change?" with brief context about what changed
-
-### Step 2: Stage and commit (single command)
+### Step 1: Stage and inspect
 
 ```bash
-git add -A && git commit -m "$(cat <<'EOF'
-<type>(<scope>): <short description>
+git add -A && git diff --cached
+```
 
-- <what changed>
-- <why it changed>
+If staging fails, STOP and report the error. If the staged diff is empty, STOP and report that there is nothing to commit. Inspect all staged changes, including new files. Do not read unrelated files.
 
-Rationale: <rationale for change>
-EOF
-)
+### Step 2: Write and commit the message
 
-This commit made by [/tal:git:commit:quick](https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/quick.md)" && git log -1 --oneline --stat
+Infer type, optional scope, and description from the staged diff. Use provided arguments when consistent with that diff. Follow the shared policy for body length, evidence, rationale questions, and breaking changes. Omit the optional body when the subject is sufficient; always keep the repository-linked attribution.
+
+```bash
+git commit -F - <<'COMMIT_MESSAGE'
+<type>(<optional-scope>): <concrete description>
+
+<optional body adding useful context; explain why once>
+
+Generated-By: /tal:git:commit:quick https://github.com/tal/plugin-marketplace/tree/main/plugins/tal/commands/git/commit/quick.md
+COMMIT_MESSAGE
 ```
 
 If the commit fails, STOP and report the error.
 
-### Step 3: Report
+### Step 3: Verify and report
 
-Tell the user the commit succeeded and remind them to push when ready. No additional commands needed.
+```bash
+git log -1 --format=full --stat
+```
+
+Inspect the complete saved message and report any discrepancy. Tell the user the commit succeeded and remind them to push when ready.
