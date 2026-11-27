@@ -39,9 +39,11 @@ Treat README staleness like a code lint failure: if you ship a change that intro
 <!-- tal:init:start — written by /tal:init; re-run it to update. Edits inside are replaced. -->
 ## tal plugin commands
 
-These come from the `tal` plugin and are explicit-only: an agent can't start
+These come from the `tal` plugin. Most are explicit-only: an agent can't start
 them itself. When a request matches a row, suggest the command (Codex form in
 brackets) before doing the work by hand. Do it by hand only if the user says to.
+The deploy rows are the exception: this repo has `.config/deploy.yml`, so
+the deploy skill can also start on its own. Use it, not a hand-rolled deploy.
 
 | When the user asks to… | Suggest |
 |---|---|
