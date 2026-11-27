@@ -8,7 +8,8 @@ disable-model-invocation: true
 # Init: point a project at its tal commands
 
 Most tal skills are explicit-only, so no agent knows they exist unless someone
-says so. This writes that "someone says so" into the project's `AGENTS.md`:
+says so. (`deploy` is gated instead: it can start on its own, but only in repos
+with a `.config/deploy.yml`.) This writes that "someone says so" into the project's `AGENTS.md`:
 a short, managed block that maps requests ("ship a TestFlight build") to the
 command to suggest (`/deploy testflight external`). It costs context only in
 projects where the skills apply.
@@ -42,10 +43,13 @@ ask before going on when:
 
 ## 2. Match the catalog
 
-A skill applies when its signal is present. Only explicit-only, project-scoped
-skills are listed; auto-triggering skills (`get-pr-feedback`,
-`git-partial-commit`, …) and project-agnostic ones (`handoff`, `eli5`, the
-commit commands) never get a pointer.
+A skill applies when its signal is present. Only project-scoped skills an agent
+can't find for itself are listed: the explicit-only ones, plus `deploy`, which
+is gated. In a configured repo deploy can start on its own, but its rows still
+map the project's own names to commands. In an unconfigured repo it acts as if
+it weren't installed, so only this row points at it. Auto-triggering skills
+(`get-pr-feedback`, `git-partial-commit`, …) and project-agnostic ones
+(`handoff`, `eli5`, the commit commands) never get a pointer.
 
 | Skill | Applies when | Rows to write |
 |---|---|---|
@@ -96,15 +100,18 @@ No `|` inside a table cell: write each command separately.
 ## 4. Build the block
 
 Exactly this shape, markers included. Re-runs replace everything between the
-markers.
+markers. The two lines marked `[deploy]` go in only when the configured-deploy
+rows are in the block (drop the marker itself); otherwise leave both lines out.
 
 ```markdown
 <!-- tal:init:start — written by /tal:init; re-run it to update. Edits inside are replaced. -->
 ## tal plugin commands
 
-These come from the `tal` plugin and are explicit-only: an agent can't start
+These come from the `tal` plugin. Most are explicit-only: an agent can't start
 them itself. When a request matches a row, suggest the command (Codex form in
 brackets) before doing the work by hand. Do it by hand only if the user says to.
+[deploy] The deploy rows are the exception: this repo has `.config/deploy.yml`, so
+[deploy] the deploy skill can also start on its own. Use it, not a hand-rolled deploy.
 
 | When the user asks to… | Suggest |
 |---|---|

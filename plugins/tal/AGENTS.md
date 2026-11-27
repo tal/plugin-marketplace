@@ -28,4 +28,4 @@ Platform-specific skills (Apple-only, one service, one host) are a strong case f
 
 ## Keep `/tal:init`'s catalog current
 
-`skills/init/SKILL.md` §2–§3 list which explicit-only skills apply to which projects, and the request → command rows to write. When you add, rename or remove an explicit-only skill that only fits some projects, update its catalog row (and a `detect.sh` signal if none fits) in the same change. Project-agnostic skills (`handoff`) and auto-triggering ones don't get a row.
+`skills/init/SKILL.md` §2–§3 list which explicit-only skills apply to which projects, and the request → command rows to write. When you add, rename or remove an explicit-only or gated skill that only fits some projects, update its catalog row (and a `detect.sh` signal if none fits) in the same change. Project-agnostic skills (`handoff`) and auto-triggering ones don't get a row.

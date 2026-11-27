@@ -24,3 +24,10 @@
 
 - "Set up" = the file exists, even if it's invalid (config mode can fix an invalid file).
 - No version bump: neither the tal manifests nor the marketplace entry carry a `version`.
+
+## Follow-up: `/tal:init` updated for the gate
+
+- **Bug found:** the block `/tal:init` writes said every tal command is "explicit-only: an agent can't start them itself". That stopped being true for `deploy` in configured repos.
+- `skills/init/SKILL.md`: the intro and §2 now describe `deploy` as gated. It keeps both catalog rows: configured repos still need the mapping from project names to commands, and in unconfigured repos the row is the only pointer, because the skill hides itself there.
+- §4 block template: opens with "Most are explicit-only". When configured-deploy rows are present, it adds two lines saying the deploy skill can also start on its own there.
+- Regenerated this repo's root `AGENTS.md` block to match. `plugins/tal/AGENTS.md`'s catalog rule now covers gated skills too.
