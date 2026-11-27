@@ -72,7 +72,7 @@ Used by `/deploy doctor` (SKILL.md §12). Read-only.
    exists, and holds the Dockerfile the config builds (`[build] dockerfile`,
    else `Dockerfile`) unless `[build]` names an `image` or a builder. Missing → ❌.
    A Dockerfile only next to a `config` outside `working_dir` → ⚠️ with "set
-   `working_dir`": flyctl's help doesn't promise that `-c` moves the build context.
+   `working_dir`": `-c` picks the config file, not the build context.
 6. **Health:** each `health_url` returns 2xx right now. Failing → ⚠️: it might
    be down, or the URL is wrong.
 7. **History:** the newest `builds/fly/<channel>/*` tag per channel, and
@@ -106,11 +106,17 @@ name the same commit. Dirty runs work the same way and still change nothing.
 New build (gate `deploy`):
 
 ```bash
-fly deploy <working_dir> -a <app> -c <config> --remote-only \
+fly deploy <working_dir> -a <app> -c "$PWD/<config>" --remote-only \
   --image-label <version> --wait-timeout <wait_timeout> [--strategy <strategy>]
 ```
 
-Run it from the repo root: `working_dir` and `config` are both repo-relative.
+Run it from the repo root. `working_dir` is repo-relative, but once it's given,
+flyctl resolves a relative `-c` against `working_dir`, not the shell's cwd: so
+pass the config as an absolute path (`"$PWD/<config>"`, as above). A repo-relative
+`-c coach/fly.toml` with `working_dir: coach` fails with `config file not found
+at specified path: coach/fly.toml (also tried: coach/fly.toml/fly.toml)`.
+Commands without a `working_dir` argument (`fly config validate`, promotion,
+rollback) resolve `-c` against the cwd, so repo-relative is fine there.
 Use `--local-only` in place of `--remote-only` when `build: local`. Then record the artifact:
 
 ```bash
@@ -156,10 +162,23 @@ rollback in a changelog entry. The bad deploy's tag stays.
 
 ## Notes / landmines
 
-- The build context is `fly deploy`'s `WORKING_DIRECTORY` argument. flyctl's
-  help doesn't say whether `-c <config>` changes it, so pass it explicitly: a
-  `coach/fly.toml` with `coach/Dockerfile` gets `working_dir: coach`.
-  Promotions and rollbacks deploy an `--image` and don't build, so they ignore it.
+- The build context is `fly deploy`'s `WORKING_DIRECTORY` argument, and `-c`
+  doesn't move it: a `coach/fly.toml` with `coach/Dockerfile` gets
+  `working_dir: coach`. Promotions and rollbacks deploy an `--image` and don't
+  build, so they ignore it.
+- **With a `WORKING_DIRECTORY`, a relative `-c` resolves against it**, not the
+  cwd. `fly deploy coach -c coach/fly.toml` looks for `coach/coach/fly.toml`
+  and fails with `config file not found at specified path: coach/fly.toml
+  (also tried: coach/fly.toml/fly.toml)`. Pass `-c "$PWD/<config>"`, or a path
+  relative to `working_dir` (`-c fly.toml`). This cost two sport-range deploys.
+- **`git fetch` over SSH can hang** (flaky network, SSH agent prompt) and stall
+  `verify-clean-tree.sh` or a push. Don't retry the same command: kill it and
+  fetch over HTTPS once, e.g.
+  `git -c url."https://github.com/".insteadOf=git@github.com: fetch origin`,
+  then re-run `verify-clean-tree.sh --no-fetch`. A session lost 7 calls retrying
+  the SSH fetch.
+- macOS has no GNU `timeout`. To bound a command that might hang, use
+  `perl -e 'alarm shift; exec @ARGV' 30 git fetch origin` (exit 142 on timeout).
 - `-a <app>` wins over `app = …` in `fly.toml`. Always pass it, so a staging
   config can never deploy to prod by accident.
 - `--remote-only` needs no local Docker. A `--local-only` build pushes the image
