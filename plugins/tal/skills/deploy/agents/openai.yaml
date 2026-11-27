@@ -1,2 +1,4 @@
+# Implicit invocation is allowed, but SKILL.md's description and Step 0 limit
+# it to repos that have `.config/deploy.yml`. Elsewhere only `$deploy` runs it.
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true

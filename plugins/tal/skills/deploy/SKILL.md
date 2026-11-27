@@ -1,11 +1,34 @@
 ---
 name: deploy
-description: Release plumbing driven by the repo's `.config/deploy.yml`. Ships to TestFlight, Fly.io or a git-push branch with a clean-tree check, a bump commit, an immutable `builds/<target>/<channel>/<version>` tag and a release changelog. `/deploy config` edits deploy.yml; `/deploy doctor` checks readiness and iOS certs. Invoke explicitly via /deploy (`$deploy` in Codex); it never auto-fires.
+description: "Release plumbing for repos that have a `.config/deploy.yml` (TestFlight, Fly.io, git-push and other targets): plan, bump commit, immutable build tag, release changelog. Use ONLY when the repo already has `.config/deploy.yml`. Without that file, don't use this skill: follow the project's own deploy scripts and docs. Explicit forms: /deploy, /deploy config, /deploy doctor."
 argument-hint: "[target | pipeline | target:channel] [channel] [--dirty] | config [init | add <target> | <change>] | doctor [target[:channel]]"
-disable-model-invocation: true
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/skills/deploy/scripts/setup-status.sh)
 ---
 
 # Deploy
+
+## 0. Is this project set up?
+
+!`${CLAUDE_PLUGIN_ROOT}/skills/deploy/scripts/setup-status.sh`
+
+(If the line above still shows the command rather than a `deploy_setup=…`
+result, run `"${CLAUDE_PLUGIN_ROOT}/skills/deploy/scripts/setup-status.sh"` yourself
+before going further. Codex always takes this path.)
+
+- `deploy_setup=configured`: carry on with §1.
+- `deploy_setup=not-configured` or `no-repo`, and **the user explicitly invoked
+  this skill** this turn (typed `/deploy`, `/tal:deploy` or `$deploy`, with any
+  arguments): carry on. `/deploy config init` sets the project up (§11);
+  anything else is a best-effort run (§9) or doctor's "no config" answer (§12).
+- `deploy_setup=not-configured` or `no-repo`, and **you picked this skill
+  yourself** (the user said "deploy this", "ship it", "release" in plain
+  words): this skill does not apply. Stop reading it and handle the request
+  exactly as if it weren't installed: use the project's own deploy scripts,
+  `package.json`/`Makefile` targets, CI config, README and `AGENTS.md`. Don't
+  mention this skill, don't suggest `/deploy`, and don't offer to set up
+  `.config/deploy.yml`.
+
+## How this skill is laid out
 
 Generic release plumbing. Everything about a particular destination lives in
 `targets/<target>.md`. This file never learns how a destination works: if a
