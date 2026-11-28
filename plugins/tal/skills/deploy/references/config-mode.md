@@ -35,7 +35,7 @@ request ("deploy staging") is a deploy, never an edit.
 
 | Request | What to do |
 |---|---|
-| `init` | Look for every shipped target's signals (`*.xcodeproj` → `testflight`, `fly.toml` → `fly`, deploy workflows / PaaS remotes → `push`). Ask which to set up (multi-select), then `add` each |
+| `init` | Look for every shipped target's signals (`*.xcodeproj` → `testflight`, `fly.toml` → `fly`, deploy workflows / PaaS remotes → `push`, a deploy script that rsyncs to a host and runs `docker restart` over `ssh` → `docker-host`). Ask which to set up (multi-select), then `add` each |
 | `add <target>` | Read `targets/<target>.md`: **Required keys**, the optional table, **Channels**, **Setup**. Fill every required key by following **Setup**, and ask for whatever it can't find. Channels: the ones given, else the target file's **Channels** line, else ask |
 | Add or rename a channel | Same **Setup** lookups for the channel's per-channel keys |
 | Edit a key | Check the value against the key's table row (enums, formats). Generic keys go top-level unless the user scopes them to a target or channel |
