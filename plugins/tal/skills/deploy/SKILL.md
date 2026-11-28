@@ -81,7 +81,7 @@ Generic keys. All are optional, and the defaults live here, not in the file:
 | Key | Default | Meaning |
 |---|---|---|
 | `branch` | the remote's default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, minus `origin/`) | Deploys must come from this branch |
-| `version_scheme` | `timestamp-dotted` | `timestamp-dotted` (`YYYY.M.D.H.MM`) / `semver` / `git-sha` |
+| `version_scheme` | the target file's **Default `version_scheme`** line, else `timestamp-dotted` | `timestamp-dotted` (`YYYY.M.D.H.MM`) / `semver` / `git-sha` |
 | `tag_pattern` | `builds/{target}/{channel}/{version}` | Annotated tag name |
 | `bump_commit` | `chore(build): ship {version} [{channel}]` | Bump commit subject |
 | `bump_trailers` | `["Deploy-Target: {target}", "Deploy-Channel: {channel}"]` | Bump commit trailers (greppable) |
@@ -90,8 +90,10 @@ Generic keys. All are optional, and the defaults live here, not in the file:
 | `changelog_commit` | `docs: log {target} release {version} ({channel})` | Changelog commit subject |
 | `release_notes_source` | `{include: [feat, fix, perf], exclude: [chore, docs, test, ci, build, style, refactor, design]}` | Conventional-commit types that count as user-facing |
 | `unpushed_policy` | `push` | `push` / `ask` / `refuse` |
-| `confirm_before` | `[]` | Extra gates by step name. Generic steps: `push`, `bump-commit`, `ship`, `tag`. Targets name their own (e.g. `upload`) |
+| `confirm_before` | `[]` | Extra gates by step name. Generic steps: `push`, `bump-commit`, `pre_ship`, `ship`, `pre_tag`, `tag` (the hook gates are spelled like their `hooks` keys). Targets name their own in their **Gate names** line (e.g. `upload`). `check-config.sh` rejects any other name |
 | `pipelines` | none | `name: ["target:channel", …]` (quote the steps in a flow list; Ruby's YAML rejects an unquoted `:` there), see §8 |
+| `hooks` | none | `{preflight: [...], pre_ship: [...], pre_tag: [...]}`: shell commands run at fixed points of the run, see **Hooks** in §6. Each hook's list is resolved on its own: a channel's list replaces the block's, which replaces the top level's; `[]` clears it |
+| `hook_timeout` | `10m` | How long each hook command may run: a number plus `s`, `m` or `h` |
 
 **Every other top-level key is a target block.** The key is the target name,
 and having a block is what makes a target configured. A target block holds:
@@ -154,7 +156,8 @@ No AskUserQuestion tool (e.g. Codex): ask the same question in plain text and wa
 
 Read `targets/<target>.md` from this skill's directory. Every target file has
 the same headings: **Required keys, Setup, Doctor, Version bump, Preflight,
-Ship, Verify, Rollback, Notes / landmines**. **Setup** says where each key can
+Ship, Verify, Rollback, Notes / landmines**. A target can add a **Hook env** section
+naming extra env vars its hooks get (§6 Hooks). **Setup** says where each key can
 be found, and config mode (§11) uses it. **Doctor** is the target's standing
 readiness check (§12).
 
@@ -165,13 +168,24 @@ at the end of the run (§11).
 
 ## 5. Resolve the plan, then confirm
 
-Everything in this section is read-only. It decides the whole run before
-anything changes.
+This section decides the whole run before anything ships. It is read-only
+except for one thing: a `preflight` hook may commit a file it regenerated
+(step 2). If the run then stops here or you Cancel, say which hook commits
+were made and that they're left in place, unpushed. Never reset them.
 
 1. **Repo state:** `"$S/verify-clean-tree.sh" --branch <branch>`
 2. **Target Preflight:** run the target file's **Preflight** checks now. They
    can stop the run, add lines to the plan (e.g. certificate headroom), or
    **declare a promotion run** (below).
+   Then the **`preflight` hooks** (§6 Hooks). They run before the plan, so
+   they're for checks (tests, type check, probes) and for regenerating
+   tracked files. A hook that regenerates a file commits it itself, and only
+   that file. Record `HEAD` and the step 1 result before the hooks. If `HEAD`
+   moved, re-run step 1 and list the new commits in the plan as
+   `Hook commits`. Steps 3–4 run after the hooks, so the version and What's
+   New include those commits. Exception: on a promotion run, nothing new is
+   built, so a hook commit is **not** part of this release. The plan marks it
+   `Hook commits (not shipped by this promotion: goes out with the next build)`.
 3. **Version.** New builds:
    `"$S/build-id.sh" --scheme <version_scheme> --target <target> --tag-pattern '<tag_pattern>'`.
    For a promotion run, the version is the promoted artifact's version.
@@ -187,13 +201,16 @@ Stop before planning when:
 - `tree=dirty` (exit 1) and the run isn't `--dirty`. List the `dirty_file`
   lines (raw porcelain, status code included) and say to commit them or re-run
   with `--dirty`.
-- `ahead > 0` and `unpushed_policy` is `refuse`. With `upstream=none`, `ahead`
+- `ahead > 0` **before the hooks** and `unpushed_policy` is `refuse`. Hook commits don't count: the run made them itself, like its bump commit. With `upstream=none`, `ahead`
   and `behind` are `-`: say so in the plan, and push later with `git push -u origin <branch>`.
 - `build-id.sh` refuses (exit 1). For ordered schemes (`timestamp-dotted`,
   `semver`), a new version must sort above every earlier one, and stderr
   explains why. Two `timestamp-dotted` runs in the same minute collide, so wait
   a minute and re-run. `git-sha` has no ordering check.
 - The target's Preflight says to stop.
+- A `preflight` hook exits non-zero, or leaves a run that started clean with a
+  dirty tree (it wrote tracked files without committing them). Show the
+  output or the dirty files.
 
 Then echo the resolved plan:
 
@@ -205,9 +222,11 @@ Push     2 unpushed commits → push first (unpushed_policy: push)
 Behind   0
 Version  2026.10.11.14.05  (timestamp-dotted; previous 2026.10.6.14.11)
 Since    builds/testflight/internal/2026.10.3.14.08: 3 user-facing, 1 unclassified
-Steps    push → bump commit → ship → verify → tag builds/testflight/internal/2026.10.11.14.05 → changelog → push
+Steps    push → bump commit → pre_ship hooks → ship → verify → pre_tag hooks → tag builds/testflight/internal/2026.10.11.14.05 → changelog → push
 Gates    upload
 Preflight  signing identity present; ASC newest build 2026.10.6.14.11
+Hooks    preflight: 2 passed (bun test, bunx tsc --noEmit) · pre_ship: scripts/notify.sh · pre_tag: none
+Hook commits  b4d5e6f chore(config): sync orca projects catalog   ← only when a preflight hook committed
 
 What's New
 - <the notes, exactly as they will ship>
@@ -222,7 +241,7 @@ before it.
 The steps run in this order. A `confirm_before` gate is a yes/no question asked
 right before the step it names.
 
-1. **Push** (`push`): if `ahead > 0`, then `git push` under `push`, ask under `ask`.
+1. **Push** (`push`): if `ahead > 0`, then `git push` under `push`, ask under `ask`. Under `refuse` the only unpushed commits can be hook commits (§5), so ask.
 2. **Version bump** (`bump-commit`). Promotion runs skip this step. Dirty
    runs apply the version but skip `release-commit.sh` (below). Otherwise,
    apply the version as the target's **Version bump** section says, then:
@@ -236,17 +255,25 @@ right before the step it names.
    change wasn't an isolated bump: `unexpected=` lines name files outside the
    `--expect` globs, or something was already staged. Stop and report. Add any
    commit attribution trailer your harness requires as one more `--trailer`.
-3. **Ship → Verify** (`ship`, plus the target's own gate names): follow the
+3. **`pre_ship` hooks** (Hooks, below). A failure is a failed Ship that
+   shipped nothing: skip steps 4–6 and go to step 7 with
+   **FAILED: pre_ship hook `<command>`: nothing shipped**.
+4. **Ship → Verify** (`ship`, plus the target's own gate names): follow the
    target file. Record the **artifact** (build id, image digest, migration
    list). It goes into the tag and the changelog.
-   - **If Ship or Verify fails**, skip the tag and go straight to steps 5–6
+   - **If Ship or Verify fails**, skip steps 5–6 and go straight to steps 7–8
      with the changelog marked **FAILED** and the error. Keep the bump commit
      and never revert it: the next run bumps again, so a version number is
      never reused.
    - A state the target's Verify calls **pending** (e.g. waiting for beta
      review) counts as shipped: tag it, and record the pending state in the
      changelog Status.
-4. **Tag** (`tag`), on clean runs only. Write the annotation to a temp file:
+5. **`pre_tag` hooks**, after a Verify that passed (or is pending), on every
+   run, dirty and promotion runs included: they're the last gate on calling
+   the release good. A failure means **no tag**: go to step 7 with
+   **FAILED: pre_tag hook `<command>`: shipped but not tagged**. The deploy is
+   already live, so say that plainly and point at the target's Rollback.
+6. **Tag** (`tag`), on clean runs only. Write the annotation to a temp file:
    ```
    <version> → <target> <channel>
    Artifact: <artifact id(s)>
@@ -264,9 +291,60 @@ right before the step it names.
    no moving `latest`-style pointer tags. Exit 3 (`pushed=failed`) means the
    local tag exists but the push failed. Keep the tag and retry the push
    command `tag.sh` printed.
-5. **Changelog** (§7). Commit only that file:
+7. **Changelog** (§7). Commit only that file:
    `git add <file> && git commit -m '<changelog_commit>' -- <file>`.
-6. **Push** the branch: `push` → `git push`; otherwise ask.
+8. **Push** the branch: `push` → `git push`; otherwise ask.
+
+### Hooks
+
+`hooks.preflight`, `hooks.pre_ship` and `hooks.pre_tag` are lists of shell
+commands, resolved per hook (channel → block → top level, the deepest list
+wins, `[]` clears).
+
+| Hook | Runs | A failure means |
+|---|---|---|
+| `preflight` | §5 step 2, after the target's Preflight, before the plan | Stop before the plan. Nothing shipped. Commits made by earlier hooks stay, and are reported (§5) |
+| `pre_ship` | §6 step 3, after the confirmation, push and bump commit, before Ship | FAILED, nothing shipped, no tag |
+| `pre_tag` | §6 step 5, after Verify passed or is pending, before the tag | FAILED, shipped but **not tagged** |
+
+- Each command runs from the repo root as `bash -c '<command>'`, in list
+  order, with a `hook_timeout` timeout. Run it in the background and wait on
+  it when that's longer than the tool's foreground limit. The first non-zero
+  exit fails the hook, and the commands after it don't run.
+- Environment, every hook: `DEPLOY_HOOK` (`preflight` / `pre_ship` /
+  `pre_tag`), `DEPLOY_TARGET`, `DEPLOY_CHANNEL`, `DEPLOY_TREE` (`clean` /
+  `dirty`), plus the target file's **Hook env**, if it has one.
+  - `pre_ship` and `pre_tag` also get `DEPLOY_VERSION` and `DEPLOY_COMMIT`:
+    the commit being shipped (the bump commit, else `HEAD`; on a promotion
+    run, the promoted artifact's commit).
+  - `pre_tag` also gets `DEPLOY_ARTIFACT` (the artifact id(s),
+    space-separated) and `DEPLOY_TAG` (the rendered tag name, empty on dirty
+    runs).
+  - `preflight` hooks get **no** `DEPLOY_VERSION` or `DEPLOY_COMMIT`: neither
+    exists yet, and a hook may move `HEAD`. Don't run `build-id.sh` early to
+    fill them in.
+- Tee each command's output to `$TMPDIR/deploy-<target>-<channel>-<hook>.log`
+  and use `${PIPESTATUS[0]}`. On failure, the last 30 lines go in the changelog.
+  Lines starting with `WARNING` from a passing hook go into Pipeline notes,
+  verbatim.
+- `preflight` hooks must leave the tree as clean as they found it. A hook may
+  regenerate a tracked file and **commit it itself** (`git commit -m '<subject>' -- <file>`,
+  that file only, never `git add -A`). That commit ships, gets tagged and is
+  shown in the plan before the confirmation. A change left uncommitted stops
+  the run (§5): the tag must match what ships. On a dirty run, a hook should
+  still commit only its own file.
+- `pre_ship` and `pre_tag` can have side effects outside the repo (a
+  migration, a smoke test, a notification), but **never in it**. Record
+  `HEAD` and `git status --porcelain` before each of them. If either has
+  changed afterwards (a commit, or a file written), the hook **failed**, with
+  that hook's failure meaning from the table above. Say what changed and
+  leave it in place. Gate them with `confirm_before: [pre_ship]` /
+  `[pre_tag]` when they're irreversible.
+- Pipelines: see §8 for when each step's `preflight` hooks run. `pre_ship`
+  and `pre_tag` run inside their own step. Best-effort targets (§9) run
+  hooks too.
+- Hooks never touch tags or rewrite history. The tag rules in §10 apply to
+  them as well.
 
 ### Dirty runs (`--dirty`)
 
@@ -335,6 +413,11 @@ in the destination (when the target pushes notes) and in the changelog.
 deploy with its own bump, tag and changelog.
 
 - One plan covering every step, and one confirmation.
+- §5 for a pipeline: step 1 and each step's target Preflight, then **every
+  step's `preflight` hooks**, in step order, then steps 3–4 for each step. So
+  every hook commit exists before any version or What's New is computed, and
+  all of them are in the one plan. The first step that ships them lists them
+  in its What's New.
 - Commits made by earlier steps don't count as "unpushed" for later steps.
 - `--dirty` applies to every step.
 - Stop at the first failure. Report which steps ran and which didn't.
@@ -394,6 +477,9 @@ target block.
    - `"$S/verify-clean-tree.sh" --branch <branch>`, reported as info: a dirty
      tree or the wrong branch blocks a deploy, but it's easy to fix.
    - `changelog_dir` exists (⚠️ if not; the first run creates it).
+   - Every resolved hook command: its first word resolves (`command -v`, or
+     an executable repo file) → else ❌; a repo shell script passes `bash -n`
+     → else ❌. Doctor never runs hooks.
 3. **Keys, per target and channel**, read from the target file after merging
    block and channel values:
    - a missing **Required key** → ❌

@@ -8,7 +8,10 @@
 #   --format        kv (default) or json.
 #
 # Read-only. YAML is parsed by ruby (Psych), else python3 + PyYAML, then
-# validated with jq. Checks: top-level keys that are neither generic keys nor
+# validated with jq. Checks: `hooks` maps (top level, target block, channel
+# map; only preflight / pre_ship / pre_tag, each a list of command strings),
+# `hook_timeout` format, `confirm_before` step names (generic steps plus the
+# target file's Gate names line), top-level keys that are neither generic keys nor
 # maps (typos), version_scheme / unpushed_policy enums at any depth, booleans
 # anywhere (use string enums), a `dirty` key anywhere, a target block or
 # pipeline named `config` or `doctor` (reserved), `channels` shape and duplicates, pipeline
@@ -161,10 +164,25 @@ if [ "$PARSE_RC" -ne 0 ]; then
   RESULT=$(jq -cn --arg file "$FILE" --arg parser "$PARSER" --arg msg "$KIND: ${MSG:-unknown error}" \
     '{file: $file, status: "invalid", parser: $parser, targets: [], pipelines: {}, errors: [$msg], warnings: [], config: null}')
 else
-  RESULT=$(jq -c --arg file "$FILE" --arg parser "$PARSER" '
+  # Each shipped target's confirm_before gate names, from its "**Gate names**" line.
+  TARGETS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../targets" 2>/dev/null && pwd || true)"
+  TGATES='{}'
+  if [ -n "$TARGETS_DIR" ]; then
+    for f in "$TARGETS_DIR"/*.md; do
+      [ -e "$f" ] || continue
+      g=$(grep -m1 '^\- \*\*Gate names\*\*' "$f" | sed 's/.*confirm_before`://' | grep -o '`[^`]*`' | tr -d '`' | jq -R . | jq -sc . || echo '[]')
+      TGATES=$(jq -c --arg t "$(basename "$f" .md)" --argjson g "$g" '. + {($t): $g}' <<<"$TGATES")
+    done
+  fi
+  RESULT=$(jq -c --arg file "$FILE" --arg parser "$PARSER" --argjson tgates "$TGATES" '
     def G: "branch", "version_scheme", "tag_pattern", "bump_commit", "bump_trailers",
       "changelog_dir", "changelog_pattern", "changelog_commit", "release_notes_source",
-      "unpushed_policy", "confirm_before", "pipelines";
+      "unpushed_policy", "confirm_before", "pipelines", "hooks", "hook_timeout";
+    def HOOKS: "preflight", "pre_ship", "pre_tag";
+    def GENGATES: ["push", "bump-commit", "pre_ship", "ship", "pre_tag", "tag"];
+    # Where generic keys can sit: top level, a target block, a channel map.
+    def locs($c; $tnames): [[]] + [$tnames[] | [.]]
+      + [$tnames[] as $t | ($c[$t].channels | if type == "object" then (keys_unsorted[] | [$t, "channels", .]) else empty end)];
     def fmtpath: reduce .[] as $p (""; if ($p | type) == "number" then . + "[\($p)]" elif . == "" then $p else . + "." + $p end);
     def chan_names: if type == "array" then [.[] | select(type == "string")] elif type == "object" then keys_unsorted else null end;
     def err: {level: "error", msg: .};
@@ -233,6 +251,39 @@ else
                          else empty end
                      end
                  end)),
+            (locs($c; $tnames)[] as $l | ($l + ["hooks"]) as $p | ($c | getpath($p)) as $h
+              | select($h != null)
+              | if ($h | type) != "object" then
+                  "`\($p | fmtpath)` must be a map of preflight / pre_ship / pre_tag → [command, …], got \($h | tojson)" | err
+                else
+                  ($h | to_entries[]
+                    | if (.key | IN(HOOKS) | not) then
+                        "`\($p | fmtpath).\(.key)`: unknown hook; must be one of preflight / pre_ship / pre_tag" | err
+                      elif (.value | type) != "array" or (.value | any(type != "string")) then
+                        "`\($p | fmtpath).\(.key)` must be a list of command strings (or [] to clear), got \(.value | tojson)" | err
+                      else empty end)
+                end),
+            (locs($c; $tnames)[] as $l | ($l + ["hook_timeout"]) as $p | ($c | getpath($p)) as $v
+              | select($v != null)
+              | select(($v | type) != "string" or ($v | test("^[0-9]+[smh]$") | not))
+              | "`\($p | fmtpath)` is \($v | tojson); must be a number plus s / m / h (e.g. 10m)" | err),
+            (locs($c; $tnames)[] as $l | ($l + ["confirm_before"]) as $p | ($c | getpath($p)) as $v
+              | select($v != null)
+              | ($l[0]) as $t
+              | (if $t == null then ([$tnames[] | $tgates[.] // empty] | add // [])
+                 else ($tgates[$t] // null) end) as $tg
+              | if ($v | type) != "array" or ($v | any(type != "string")) then
+                  "`\($p | fmtpath)` must be a list of step names, got \($v | tojson)" | err
+                else
+                  $v[] as $g
+                  | select($g | IN(GENGATES[]) | not)
+                  | if $tg == null then
+                      "`\($p | fmtpath)`: `\($g)` is not a generic step, and targets/\($t).md has no Gate names to check it against" | warn
+                    elif ($g | IN($tg[]) | not) then
+                      ([GENGATES[], $tg[]] | map(select((gsub("_"; "-")) == ($g | gsub("_"; "-")))) | first) as $near
+                      | "`\($p | fmtpath)`: unknown step `\($g)` (generic: \(GENGATES | join(", "))\(if ($tg | length) > 0 then "; target: \($tg | join(", "))" else "" end))\(if $near then "; did you mean `\($near)`?" else "" end)" | err
+                    else empty end
+                end),
             ($c | paths as $p | select(($p[-1] | type) == "string")
               | select($p[-1] | secretish)
               | "secret-looking key `\($p | fmtpath)`: store the env var name under `\($p[-1])_env` instead, never the value" | err),
